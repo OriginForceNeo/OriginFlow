@@ -405,6 +405,26 @@ def test_routing_append_when_no_segment():
     assert "BEGIN generated:roster" in out
 
 
+def test_extract_backtick_col_accepts_numbered_roster_heading(tmp_path):
+    roster = tmp_path / "team-roster.md"
+    roster.write_text(
+        "# 名册\n\n"
+        "## 三、协作队友：solution-expert 可委派能力（2 项）\n\n"
+        "### 3.1 核心同名\n\n"
+        "| 领域 | subagent_type | 场景 |\n"
+        "|---|---|---|\n"
+        "| PRD | `pm-agent` | 需求 |\n"
+        "| 运维 | `ops-agent` | 部署 |\n\n"
+        "## 四、运行时\n\n"
+        "| runtime | 版本 |\n|---|---|\n| hermes | v1 |\n",
+        encoding="utf-8",
+    )
+
+    assert drift.extract_backtick_col(roster, "## 协作队友") == {
+        "pm-agent", "ops-agent",
+    }
+
+
 # ---------- 8. 禁写清单 ----------
 
 

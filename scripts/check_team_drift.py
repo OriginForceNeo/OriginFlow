@@ -281,7 +281,14 @@ def extract_backtick_col(path: Path, header_prefix: str) -> set[str]:
     in_section = False
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("## "):
-            in_section = line.startswith(header_prefix)
+            heading = line[3:].strip()
+            wanted = header_prefix[3:].strip()
+            # 允许“三、协作队友”这类中文序号；标题文字仍须从指定名称开始。
+            heading = re.sub(
+                r"^[0-9一二三四五六七八九十百]+(?:[.、][0-9]+)*[、.．:：\s]+",
+                "", heading,
+            )
+            in_section = heading.startswith(wanted)
             continue
         if in_section and line.startswith("|") and "`" in line:
             cells = [c.strip() for c in line.strip("|").split("|")]
