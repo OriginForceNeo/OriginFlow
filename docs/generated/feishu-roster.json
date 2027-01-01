@@ -1,6 +1,6 @@
 {
   "generated_from": {
-    "schema_content_hash": "d6e6ed2e4271c5fe",
+    "schema_content_hash": "e24650fba607f41e",
     "source": "OriginForce/docs/team-schema.yaml"
   },
   "roster": [
@@ -210,7 +210,7 @@
         "alignment_status": {
           "任务流水": "✅ 195 行 (197 ZS 任务 - T-040 跳号 - T-171 保留 1) = 195 唯一 task, 零重复",
           "会话索引": "⏳ 待 scanner (S3.5)",
-          "成员名册 v3": "✅ 17 席位 = schema members",
+          "成员名册 v3": "历史验收（2026-11-01）为 17 席位；当前 schema 为 18 席，远端 Base 尚未在 2026-12-20 刷新/核验",
           "技能注册": "⏳ 待 AS features.yaml 推送 (S4)",
           "项目台账": "✅ 9 行 = 六层 8 项目 + 1"
         },
@@ -232,7 +232,7 @@
         "desc": "等级/状态 加权威定义说明 + 状态默认值 active",
         "link织网": "任务/项目/会话三表 → 成员名册 双向关联; 成员侧自动获得 名下任务/负责项目 反向字段",
         "user类型": "成员.备份负责人(人) 关联真实飞书人",
-        "暴露缺口": "项目台账 ops-agent / docs-agent 不在 schema 15 席位 → link 无法回填 (2/9), 需补席位",
+        "暴露缺口": "2026-10-31 历史状态——项目台账 ops-agent / docs-agent 当时不在 schema 15 席位，link 无法回填 (2/9)；两席现已进入 members，远端 link 修复状态待核验",
         "自动戳": "任务.updated_at / 会话.created_at 替换手填 text"
       },
       "field_audit_20261031": {
@@ -259,6 +259,7 @@
       ],
       "primary_key": "席位 ID (首字段 text)",
       "rows": 15,
+      "rows_scope": "2026-11 月远端 Base 观测快照，不是当前 schema 成员数；2026-12-20 未核验远端行数，当前 members 为 18",
       "sync_source": "sync_team_schema.py --targets roster (schema→feishu 单向)",
       "synced_at": "2026-10-31",
       "table": "成员名册 v3",
@@ -301,6 +302,7 @@
             "负责项目→项目台账"
           ],
           "rows": 15,
+          "rows_note": "2026-11 月历史观测值；当前 schema 18 席，远端行数待核验",
           "table_id": "tbl7B2EXkSISsreY",
           "user字段": [
             "备份负责人(人)"
@@ -389,7 +391,7 @@
     "lark_app_id": "cli_aaac3e0c03a31bdf",
     "sync_policies": {
       "reports": "OriginFlow→飞书 doc 报告落知识库 (已落地首个=数字总部轻索引节点 hq_mirror)",
-      "roster": "originforce→feishu 单向推送 (sync_team_schema.py)",
+      "roster": "schema→feishu roster JSON (OriginFlow sync_team_schema.py)；当前实现未见直接写远端 Base，远端推送/定时任务是否存在待核实",
       "tasks": "飞书任务→ZS 单向导入 (OriginFlow 转换, 人在飞书派活)"
     },
     "tenant": "指南宇宙"
