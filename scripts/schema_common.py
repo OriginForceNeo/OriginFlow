@@ -29,6 +29,7 @@ ZCODE_CARDS = ZCODE_HOME / "agent-cards"
 ROUTING_TABLE = ZCODE_HOME / "ROUTING_TABLE.md"
 SCHEMA_PATH = ORIGINFORCE_ROOT / "docs" / "team-schema.yaml"
 GENERATED_DIR = OF_ROOT / "docs" / "generated"
+ORIGINFORCE_GENERATED_DIR = ORIGINFORCE_ROOT / "docs" / "generated"
 FEISHU_ROSTER = GENERATED_DIR / "feishu-roster.json"
 
 REQUIRED_MEMBER_FIELDS = [

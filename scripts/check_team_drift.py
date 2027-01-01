@@ -14,7 +14,7 @@
   9. zcode cards: ~/.zcode/agent-cards/<id>.json 存在性 + JSON 可解析 + schema_content_hash 一致
  10. 路由表: generated:roster 标记段存在性 + 与 schema 渲染一致
  11. runtime_bindings 完整性: 成员↔binding 一一对应 + as_definition 存在 + 各域寻址键自洽
- 12. feishu roster: docs/generated/feishu-roster.json 存在性 + hash 一致（hook，告警推送 S4 接线）
+ 12. 双仓 generated: OriginFlow/OriginForce 卡片与 feishu roster 全量渲染一致（hook，告警推送 S4 接线）
 
 退出码: 0 = 无 ERROR 级漂移; 1 = 有（WARN 不影响退出码）。
 允许偏差: DEVIATIONS 登记且 schema 内有同源注释的差异不报 ERROR。
@@ -36,18 +36,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_projection_guard import guard_routing_segment  # noqa: E402 — 单源守卫判据
 from schema_common import (  # noqa: E402
     AS_ROOT,
-    FEISHU_ROSTER,
+    GENERATED_DIR,
     LEVEL_TOKEN,
-    OF_ROOT,
     ORIGINFORCE_ROOT,
+    ORIGINFORCE_GENERATED_DIR,
     REQUIRED_MEMBER_FIELDS,
     ROUTING_TABLE,
     SCHEMA_PATH,
     ZCODE_AGENTS,
     ZCODE_CARDS,
     ZS_ROOT,
+    binding_by_id,
     bindings_of,
+    dump_json,
     load_schema,
+    members_of,
+    render_agent_card,
+    render_feishu_roster,
     render_roster_markdown,
     schema_content_hash,
 )
@@ -447,23 +452,49 @@ def check_bindings_integrity(members: list[dict], bindings: list[dict]) -> None:
                 warn(f"ZS .team/agents 存在 schema 外席位 toml: {f.name}")
 
 
-def check_feishu_roster(schema: dict) -> None:
-    """S2-⑫ feishu roster hook: docs/generated/feishu-roster.json 存在性 + hash 一致。
+def check_generated_mirrors(schema: dict) -> None:
+    """S2-⑫ OriginFlow / OriginForce 双仓卡片与 feishu roster 全量一致性。
 
     告警推送接口 notify_feishu_drift 留待 S4 接线（schema alert_target）。
     """
-    if not FEISHU_ROSTER.exists():
-        err(f"feishu roster 镜像缺失: {FEISHU_ROSTER}")
-        return
-    try:
-        data = json.loads(FEISHU_ROSTER.read_text(encoding="utf-8"))
-    except Exception as e:  # noqa: BLE001
-        err(f"feishu roster JSON 解析失败: {e}")
-        return
     h = schema_content_hash(schema)
-    got = (data.get("generated_from") or {}).get("schema_content_hash")
-    if got != h:
-        err(f"feishu roster 陈旧: hash={got} ≠ schema {h}")
+    members = members_of(schema)
+    bindings = binding_by_id(schema)
+    mirrors = (
+        ("OriginFlow", GENERATED_DIR),
+        ("OriginForce", ORIGINFORCE_GENERATED_DIR),
+    )
+    for label, generated_dir in mirrors:
+        for member in members:
+            aid = member["agent_id"]
+            path = generated_dir / "agent-cards" / f"{aid}.json"
+            if not path.exists():
+                err(f"{label} zcode card 镜像缺失: {path}")
+                continue
+            binding = bindings.get(aid)
+            if binding is None:
+                continue  # 缺 binding 已由 check_bindings_integrity 报告
+            expected = dump_json(render_agent_card(member, binding, h))
+            try:
+                actual = path.read_text(encoding="utf-8")
+            except Exception as e:  # noqa: BLE001
+                err(f"{label} zcode card 镜像读取失败 {path}: {e}")
+                continue
+            if actual != expected:
+                err(f"{label} zcode card 镜像陈旧或被手改: {path}")
+
+        path = generated_dir / "feishu-roster.json"
+        if not path.exists():
+            err(f"{label} feishu roster 镜像缺失: {path}")
+            continue
+        expected = dump_json(render_feishu_roster(schema))
+        try:
+            actual = path.read_text(encoding="utf-8")
+        except Exception as e:  # noqa: BLE001
+            err(f"{label} feishu roster 镜像读取失败: {path}: {e}")
+            continue
+        if actual != expected:
+            err(f"{label} feishu roster 镜像陈旧或被手改: {path}")
 
 
 def check_memory_limits(members: list[dict]) -> None:
@@ -535,7 +566,7 @@ def main() -> int:
     check_zcode_cards(schema, bindings)
     check_routing_table(schema)
     check_bindings_integrity(members, bindings)
-    check_feishu_roster(schema)
+    check_generated_mirrors(schema)
     check_memory_limits(members)
     check_hq_registry()
     notify_feishu_drift(ERRORS)

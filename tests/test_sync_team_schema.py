@@ -67,6 +67,7 @@ def tmp_roots(tmp_path: Path) -> sync.Roots:
         zcode_cards=tmp_path / "zcode" / "agent-cards",
         routing_table=tmp_path / ".zcode" / "ROUTING_TABLE.md",
         generated_dir=tmp_path / "OF" / "docs" / "generated",
+        originforce_generated_dir=tmp_path / "OriginForce" / "docs" / "generated",
     )
     # 生成器不凭空创建路由表, 预置手写内容模拟真实环境
     roots.routing_table.parent.mkdir(parents=True, exist_ok=True)
@@ -251,6 +252,83 @@ def test_stale_card_hash_detected(tmp_path, monkeypatch):
     drift.ERRORS.clear()
     drift.check_zcode_cards(schema, [make_binding()])
     assert drift.ERRORS == []
+
+
+def test_sync_writes_identical_originforce_and_of_mirrors(tmp_path):
+    seed_definition(tmp_path)
+    roots = tmp_roots(tmp_path)
+    schema = make_schema()
+
+    apply_ops(sync.build_plan(schema, roots))
+
+    aid = "backend-agent"
+    of_card = roots.generated_dir / "agent-cards" / f"{aid}.json"
+    originforce_card = (
+        roots.originforce_generated_dir / "agent-cards" / f"{aid}.json"
+    )
+    assert originforce_card.read_bytes() == of_card.read_bytes()
+    assert (roots.originforce_generated_dir / "feishu-roster.json").read_bytes() == \
+        (roots.generated_dir / "feishu-roster.json").read_bytes()
+
+    plan = sync.build_plan(schema, roots)
+    assert plan.ops == []
+
+
+def test_drift_detects_either_mirror_corruption(tmp_path, monkeypatch):
+    of_dir = tmp_path / "OF" / "docs" / "generated"
+    originforce_dir = tmp_path / "OriginForce" / "docs" / "generated"
+    schema = make_schema()
+    expected_card = sc.dump_json(sc.render_agent_card(
+        make_member(), make_binding(), sc.schema_content_hash(schema)
+    ))
+    expected_roster = sc.dump_json(sc.render_feishu_roster(schema))
+    for generated in (of_dir, originforce_dir):
+        cards = generated / "agent-cards"
+        cards.mkdir(parents=True)
+        (cards / "backend-agent.json").write_text(expected_card, encoding="utf-8")
+        (generated / "feishu-roster.json").write_text(
+            expected_roster, encoding="utf-8"
+        )
+
+    monkeypatch.setattr(drift, "GENERATED_DIR", of_dir)
+    monkeypatch.setattr(drift, "ORIGINFORCE_GENERATED_DIR", originforce_dir)
+
+    drift.ERRORS.clear()
+    drift.check_generated_mirrors(schema)
+    assert drift.ERRORS == []
+
+    (originforce_dir / "feishu-roster.json").write_text(
+        '{"generated_from": {"schema_content_hash": "deadbeef"}}',
+        encoding="utf-8",
+    )
+    drift.ERRORS.clear()
+    drift.check_generated_mirrors(schema)
+    assert any("OriginForce" in e and "feishu roster" in e
+               for e in drift.ERRORS)
+
+    (originforce_dir / "feishu-roster.json").write_text(
+        expected_roster, encoding="utf-8"
+    )
+    (of_dir / "agent-cards" / "backend-agent.json").write_text(
+        expected_card.replace("backend-agent", "wrong-agent", 1),
+        encoding="utf-8",
+    )
+    drift.ERRORS.clear()
+    drift.check_generated_mirrors(schema)
+    assert any("OriginFlow" in e and "backend-agent.json" in e
+               for e in drift.ERRORS)
+
+    (of_dir / "agent-cards" / "backend-agent.json").write_text(
+        expected_card, encoding="utf-8"
+    )
+    (originforce_dir / "agent-cards" / "backend-agent.json").write_text(
+        expected_card.replace('"level": "L3"', '"level": "L1"', 1),
+        encoding="utf-8",
+    )
+    drift.ERRORS.clear()
+    drift.check_generated_mirrors(schema)
+    assert any("OriginForce" in e and "backend-agent.json" in e
+               for e in drift.ERRORS)
 
 
 def test_stale_routing_segment_detected(tmp_path, monkeypatch):

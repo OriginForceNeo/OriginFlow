@@ -9,12 +9,12 @@
     b. ZS  .team/agents/<id>.toml   新建全量 / 已存在只 merge 身份键 (自定义键保留);
        runtime 键永不动; dev.toml 永不碰; soul 留空
     c. zcode ~/.zcode/agent-cards/<id>.json 全量 (含 runtime_bindings + schema_content_hash)
-       + OF 镜像 docs/generated/agent-cards/; 路由表只写 generated:roster 标记段 (手写表不动)
-    d. feishu docs/generated/feishu-roster.json 全量 (schema 事实 + tenant 元数据, 无 chat_id)
+       + OriginFlow/OriginForce 双仓 docs/generated/agent-cards/; 路由表只写 generated:roster 标记段 (手写表不动)
+    d. feishu 双仓 docs/generated/feishu-roster.json 全量 (schema 事实 + tenant 元数据, 无 chat_id)
   - 三级缺字段: P0 (agent_id + 必填 9 字段) 缺→ERROR 跳过该成员全部投影 exit 1;
     P1 (zs_role/capabilities) 缺→内置默认值+WARN; P2 (soul) 缺→静默
   - 幂等: 产物不含时间戳, 以 schema_content_hash 为版本键; 自检 = 连跑两次第二次零 diff
-  - 安全: preflight 检查 AS/ZS/OF 目标路径 git dirty (tracked-modified) → 拒绝 (--force 逃生);
+  - 安全: preflight 检查 AS/ZS/OriginFlow/OriginForce 目标路径 git dirty (tracked-modified) → 拒绝 (--force 逃生);
     禁写清单按路径前缀校验命中 abort; 最后 subprocess check_team_drift.py 透传退出码
 
 用法:
@@ -62,7 +62,7 @@ from schema_common import (  # noqa: E402
     upsert_generated_segment,
 )
 
-DRIFT_CHECK = OF_ROOT / "scripts" / "check_team_drift.py"
+DRIFT_CHECK = Path(__file__).resolve().with_name("check_team_drift.py")
 
 # 与检测器 DEVIATIONS 同源的写入豁免: schema 为权威但 AS 侧承载现实
 # (solution-expert 承载 pi 待落地 / devlead l5 为登记例外已对齐, 写入无意义)
@@ -92,6 +92,7 @@ class Roots:
     zcode_cards: Path = ZCODE_CARDS
     routing_table: Path = ROUTING_TABLE
     generated_dir: Path = GENERATED_DIR
+    originforce_generated_dir: Path = ORIGINFORCE_ROOT / "docs" / "generated"
 
 
 @dataclass
@@ -401,21 +402,30 @@ def build_plan(schema: dict, roots: Roots) -> Plan:
                 if old != new:  # 幂等闸: 二次跑内容一致则零 diff
                     plan.ops.append(WriteOp(p, f"ZS toml {aid}", new, old))
 
-        # c. zcode card + OF 镜像
+        # c. zcode card + OriginFlow / OriginForce 双仓镜像
         card = dump_json(render_agent_card(m, b, h))
-        for p in (roots.zcode_cards / f"{aid}.json",
-                  roots.generated_dir / "agent-cards" / f"{aid}.json"):
+        card_targets = (
+            (roots.zcode_cards / f"{aid}.json", "部署"),
+            (roots.generated_dir / "agent-cards" / f"{aid}.json", "OF镜像"),
+            (roots.originforce_generated_dir / "agent-cards" / f"{aid}.json",
+             "OFrc镜像"),
+        )
+        for p, tag in card_targets:
             old = p.read_text(encoding="utf-8") if p.exists() else None
             if old != card:
-                tag = "OF镜像" if "generated" in str(p) else "部署"
                 plan.ops.append(WriteOp(p, f"zcode card {aid} ({tag})", card, old))
 
-    # d. feishu roster (仅含 P0 校验通过的有效成员)
+    # d. feishu roster 双仓镜像 (仅含 P0 校验通过的有效成员)
     roster = dump_json(render_feishu_roster(schema, members=[m for m, _ in valid]))
-    p = roots.generated_dir / "feishu-roster.json"
-    old = p.read_text(encoding="utf-8") if p.exists() else None
-    if old != roster:
-        plan.ops.append(WriteOp(p, "feishu roster", roster, old))
+    roster_targets = (
+        (roots.generated_dir / "feishu-roster.json", "feishu roster"),
+        (roots.originforce_generated_dir / "feishu-roster.json",
+         "feishu roster (OFrc镜像)"),
+    )
+    for p, label in roster_targets:
+        old = p.read_text(encoding="utf-8") if p.exists() else None
+        if old != roster:
+            plan.ops.append(WriteOp(p, label, roster, old))
 
     # e. 路由表标记段 (仅含 P0 校验通过的有效成员)
     seg = render_roster_markdown(schema, members=[m for m, _ in valid])
@@ -478,7 +488,8 @@ def main() -> int:
     if not args.force:
         for repo, root_name in ((roots.as_root, "AgentSwarm"),
                                 (roots.zs_root, "ZenSwarm"),
-                                (OF_ROOT, "OriginForce")):
+                                (OF_ROOT, "OriginFlow"),
+                                (ORIGINFORCE_ROOT, "OriginForce")):
             targets = [op.path for op in plan.ops
                        if op.path.resolve().is_relative_to(repo.resolve())]
             dirty = git_dirty(repo, targets)
